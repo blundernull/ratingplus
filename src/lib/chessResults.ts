@@ -181,25 +181,48 @@ function metaValue(pairs: string[][], re: RegExp): string | null {
   return null
 }
 
+/** строка «Имя» в метатаблице на языках интерфейса chess-results */
+const META_NAME_RE =
+  /^имя[:.]?$|^name[:.]?$|^nombre[:.]?$|^nazwisko[:.]?$|^meno[:.]?$|^jméno[:.]?$/i
+
 function parseMetaTable(pairs: string[][]): PlayerInfo {
   return {
-    name: clean(metaValue(pairs, /^имя[:.]?$|^name[:.]?$/i) ?? ''),
-    startNumber: metaValue(pairs, /стартовое место|start no/i),
-    nationalRating: parseRatingCell(metaValue(pairs, /нац\.?\s*рейтинг|nat\.?\s*rating/i) ?? ''),
-    fideRating: parseRatingCell(metaValue(pairs, /междун|intern/i) ?? ''),
-    points: metaValue(pairs, /^очки|points/i),
-    performance: metaValue(pairs, /перфоманс|performance/i),
-    place: metaValue(pairs, /^место[:.]?$|^rank/i),
+    name: clean(metaValue(pairs, META_NAME_RE) ?? ''),
+    startNumber: metaValue(
+      pairs,
+      /стартовое место|starting\s*rank|^ranking\s*inicial|^lista\s*startowa|štartové|startovní|^start\s?no/i,
+    ),
+    nationalRating: parseRatingCell(
+      metaValue(
+        pairs,
+        /нац\.?\s*рейтинг|nat\.?\s*rating|rating\s*national|elo\s*nacion|ranking\s*kraj|^elon$|národn/i,
+      ) ?? '',
+    ),
+    fideRating: parseRatingCell(
+      metaValue(pairs, /^междун|intern|^elo$|^elof$|mezinár/i) ?? '',
+    ),
+    points: metaValue(pairs, /^очки|points|^puntos|^punkty|^body$/i),
+    performance: metaValue(pairs, /перфоманс|performance|^wynik|^výkon|^rp$/i),
+    place: metaValue(pairs, /^место[:.]?$|^rank\.?$|^puesto|^m-sce|^por\.?$|^pořad/i),
     federation: metaValue(pairs, /федераци|^fed/i),
-    club: metaValue(pairs, /клуб|club/i),
-    born: metaValue(pairs, /год рожд|born/i),
+    club: metaValue(pairs, /клуб|club|klub/i),
+    born: metaValue(pairs, /год рожд|born|birth|nacimiento|rok\s*nar|rok\s*u/i),
   }
 }
 
 /**
- * Карта колонок таблицы партий по её заголовку (Тур / Bo. / Ст.ном. / Имя / Рейт.Межд. / Рейт.Нац.).
- * Нужна для архивных страниц, где имена — без ссылок snr, и для надёжного
- * разделения межд. и нац. рейтингов.
+ * Карта колонок таблицы партий по её заголовку (Тур / Bo. / Ст.ном. / Имя / Рейт.Межд. /
+ * Рейт.Нац. / Рез.). Столбцы рейтинга и результата ищутся ТОЛЬКО по названию столбца:
+ * в разных видах страницы (turdet=YES и т.п.) после «Рез.» идут ещё колонки
+ * we / w-we / K / рейт+/-, и «последняя ячейка» там — вовсе не результат.
+ * Названия колонок различаются по языкам интерфейса chess-results:
+ *   тур:      Тур / Rnd / Rd. / Round / Kolo / k.
+ *   доска:    Bo. / M. / Szach / Šach.
+ *   ст.ном.:  Ст.ном. / SNo / No.Ini. / SNr / St.č. / č.
+ *   имя:      Имя / Name / Meno / Nombre / Nazwisko / Jméno
+ *   межд.:    Рейт.Межд. / RtgI / Rtg.Int. / RtgFIDE / FIDE / Elo / EloF
+ *   нац.:     Рейт.Нац. / RtgN / Rtg.Nat. / EloN / RgKr
+ *   результат: Рез. / Результат / Res. / Rés. / Erg. / Wyn. / Výsl. / výs. / Ris.
  */
 interface TableCols {
   round: number
@@ -208,21 +231,30 @@ interface TableCols {
   name: number
   fide: number
   nat: number
+  result: number
 }
 
 function colsFromHeader(headerCells: string[]): TableCols | null {
   const find = (re: RegExp) => headerCells.findIndex((h) => re.test(h))
   // ВАЖНО: \b в JS работает только с ASCII — для кириллических заголовков («Тур»)
   // он никогда не совпадёт, поэтому якорим через $ и явные знаки
-  const round = find(/^тур\.?$|^rnd\.?$|^round\.?$/i)
+  let round = find(/^тур\.?$|^rnd\.?$|^rd\.?$|^round\.?$|^kolo\.?$/i)
+  if (round === -1) {
+    // словацкое «k.» (kolo) — с учётом регистра: колонка коэффициента «K» —
+    // та же буква, но заглавная, и она должна остаться нераспознанной
+    round = find(/^k\.?$/)
+  }
   if (round === -1) return null
   return {
     round,
-    board: find(/^bo\.?$|^brett|^board$/i),
-    startNo: find(/^ст\.?\s?ном|^start\s?no/i),
-    name: find(/^имя$|^name$/i),
-    fide: find(/^рейт\.?\s?межд|^rtg\.?\s?fide|^fide\b/i),
-    nat: find(/^рейт\.?\s?нац|^нац\.?\s?рейт|^nat\.?\s?rtg|national/i),
+    board: find(/^bo\.?$|^brett|^board$|^m\.?$|^szach|^šach/i),
+    startNo: find(/^ст\.?\s?ном|^sno|^no\.?\s?ini|^snr|^st\.?č|^č\.?$|^start\s?no/i),
+    name: find(/^имя$|^name$|^meno$|^nombre$|^nazwisko$|^jméno$/i),
+    fide: find(/^рейт\.?\s?межд|^rtgi|^rtg\.?\s?int|^rtg\.?\s?fide|^fide|^elof$|^elo$/i),
+    nat: find(
+      /^рейт\.?\s?нац|^нац\.?\s?рейт|^nat\.?\s?rtg|^rtg\.?\s?nat|^rtgn|national|^elon|^rgkr/i,
+    ),
+    result: find(/^рез|^результат|^res|^rés|^erg|^výs|^wyn|^ris/i),
   }
 }
 
@@ -230,7 +262,7 @@ function parseGameRow(row: HTMLTableRowElement, cols: TableCols | null): GameInf
   const cells = Array.from(row.cells)
   if (cells.length < 6) return null
 
-  const roundText = clean(cells[0].textContent)
+  const roundText = clean(cells[cols && cols.round >= 0 ? cols.round : 0]?.textContent)
   const round = Number.parseInt(roundText, 10)
   if (!Number.isFinite(round)) return null
 
@@ -267,14 +299,21 @@ function parseGameRow(row: HTMLTableRowElement, cols: TableCols | null): GameInf
     fideRating = ratingCell ? parseRatingCell(ratingCell.textContent ?? '') : null
   }
 
-  const last = cells[cells.length - 1]
-  const colorDiv = last.querySelector('div[class*="Farbe"]')
+  // ячейка результата: по названию столбца («Рез.» / Res. / Wyn. / Výsl. …);
+  // если заголовка нет или колонка результата не распознана — ячейка с
+  // индикатором цвета (div «Farbe…», он есть только в ячейке результата),
+  // и лишь затем последняя ячейка (старое поведение для страниц без заголовка)
+  const resultCell =
+    (cols && cols.result >= 0 && cells[cols.result]) ||
+    cells.find((c) => c.querySelector('div[class*="Farbe"]')) ||
+    cells[cells.length - 1]
+  const colorDiv = resultCell.querySelector('div[class*="Farbe"]')
   let color: 'w' | 'b' | null = null
   if (colorDiv) {
     const cls = colorDiv.className
     color = /farbew/i.test(cls) ? 'w' : /farbes/i.test(cls) ? 'b' : null
   }
-  const rawResult = clean(last.textContent)
+  const rawResult = clean(resultCell.textContent)
   const score = resultToScore(rawResult)
 
   const board =
@@ -341,7 +380,7 @@ export function parseIndividualCrosstable(html: string, baseUrl: string): Crosst
     const rows = Array.from(table.rows)
     if (rows.length < 4) continue
     const pairs = rows.map((r) => Array.from(r.cells).map((c) => clean(c.textContent)))
-    const isMeta = pairs.some((cs) => cs.length >= 2 && /^имя[:.]?$|^name[:.]?$/i.test(cs[0]))
+    const isMeta = pairs.some((cs) => cs.length >= 2 && META_NAME_RE.test(cs[0]))
     if (isMeta) {
       player = parseMetaTable(pairs)
       break

@@ -112,7 +112,7 @@ export default function ResultPanel({
             <div className="stat">
               <div className="k">Место</div>
               <div className="v">{player.place}</div>
-              <div className="src">итоговое положение</div>
+              <div className="src">положение в таблице</div>
             </div>
           )}
         </div>
